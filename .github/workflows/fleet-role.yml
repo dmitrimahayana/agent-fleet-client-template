@@ -1,0 +1,38 @@
+# Runs the next role in the chain, or any role by hand.
+name: fleet-role
+# The engine counts runs per login by this name: keep the `fleet:<role>` prefix.
+run-name: fleet:${{ github.event.client_payload.role || inputs.role }} ${{ github.event.client_payload.context.repo || inputs.repo }}#${{ github.event.client_payload.context.issue_number || inputs.issue }}
+on:
+  repository_dispatch:
+    types: [fleet-role]
+  workflow_dispatch:
+    inputs:
+      role:
+        description: Role to run
+        type: choice
+        options: [analyst, implementer, verifier, reviewer, rule-smith, gardener, triage]
+      repo:
+        description: Target repo (owner/name)
+        required: true
+      issue:
+        description: Work issue number (context is rebuilt from it)
+        required: false
+      pr:
+        description: Pull request number (verifier, reviewer, or an implementer retry)
+        required: false
+
+concurrency:
+  group: fleet-${{ github.event.client_payload.context.repo || inputs.repo }}-${{ github.event.client_payload.context.issue_number || inputs.issue || github.run_id }}
+
+jobs:
+  role:
+    uses: dmitrimahayana/agent-fleet/.github/workflows/run-role.yml@main
+    with:
+      role: ${{ github.event.client_payload.role || inputs.role }}
+      context: ${{ github.event_name == 'repository_dispatch' && toJSON(github.event.client_payload.context) || '{}' }}
+      repo: ${{ inputs.repo || '' }}
+      issue: ${{ inputs.issue || '' }}
+      pr: ${{ inputs.pr || '' }}
+      fleet_ref: main
+      runs_on: ${{ vars.FLEET_RUNS_ON || 'ubuntu-latest' }}
+    secrets: inherit

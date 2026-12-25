@@ -1,0 +1,56 @@
+# Fleet configuration for one client. Schema:
+# https://github.com/dmitrimahayana/agent-fleet/blob/main/schema/fleet.schema.json
+version: 1
+
+client:
+  name: acme
+  description: Acme web shop
+
+# Every repo the fleet may work on. Triage routes issues using the description, so make it specific.
+repos:
+  - name: acme/web
+    description: Next.js storefront, customer-facing pages, checkout UI
+    gardener: true
+  - name: acme/api
+    description: Node API, orders, payments, auth, Postgres migrations
+    gardener: true
+  - name: acme/deploy
+    description: Docker Compose, CI deploy workflows and server config
+    protected: true        # always high risk, never auto-merged
+
+# Who does the final verification. GitHub logins; they must be Code Owners in the product repos.
+humans:
+  reviewers: [your-github-login]
+
+intake:
+  ticket_system: jira      # jira | github
+  chats: [slack]           # any of slack, discord, telegram, email
+  monitoring: [glitchtip, grafana]
+
+# provider: claude (subscription) | glm (Z.ai GLM Coding Plan). model "default" lets the provider pick.
+models:
+  triage:       { provider: glm,    model: default, max_turns: 15 }
+  analyst:      { provider: claude, model: opus,    max_turns: 40 }
+  implementer:  { provider: claude, model: sonnet,  max_turns: 80 }
+  verifier:     { provider: glm,    model: default, max_turns: 50 }
+  reviewer:     { provider: glm,    model: default, max_turns: 25 }
+  rule-smith:   { provider: claude, model: sonnet,  max_turns: 60 }
+  gardener:     { provider: glm,    model: default, max_turns: 50 }
+
+policy:
+  max_attempts: 3          # implementer tries per issue before a human is called
+  max_rule_proposals: 2    # rules filed per reviewed PR
+  auto_merge: false        # true: merge as soon as the human approves (never for high risk). Needs branch
+                           # protection on the product repos: private repos need GitHub Pro or Team for that
+  merge_method: squash
+  corrections_to_rules: true   # your "Request changes" review also files a rule proposal
+  concurrency:             # agent runs at once per login, fleet-wide; extra runs wait, then park
+    claude: 2
+    glm: 3
+  slot_wait_minutes: 5     # wait this long for a slot before parking in the paused queue
+  quota_backoff_minutes: 60  # after a usage-limit stop, try again after this long
+
+# Extra instructions appended to a role's prompt for this client only.
+prompts:
+  implementer: |
+    Use pnpm, not npm. UI text is in English and Indonesian; update both locale files.

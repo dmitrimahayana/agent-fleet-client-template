@@ -1,0 +1,21 @@
+# New issue from the relay (chat, ticket or monitoring) -> triage.
+name: fleet-intake
+# The engine counts runs per login by this name: keep the `fleet:<role>` prefix.
+run-name: 'fleet:triage ${{ github.event.client_payload.ticket.key || github.event.client_payload.ticket.number }}'
+on:
+  repository_dispatch:
+    types: [fleet-intake]
+
+concurrency:
+  group: fleet-intake-${{ github.event.client_payload.event.id }}
+
+jobs:
+  triage:
+    # Pin to a release tag, and keep fleet_ref the same.
+    uses: dmitrimahayana/agent-fleet/.github/workflows/run-role.yml@main
+    with:
+      role: triage
+      context: ${{ toJSON(github.event.client_payload) }}
+      fleet_ref: main
+      runs_on: ${{ vars.FLEET_RUNS_ON || 'ubuntu-latest' }}
+    secrets: inherit

@@ -1,0 +1,26 @@
+# How fleet agents check this repo. The implementer and verifier run every command in `checks`.
+version: 1
+
+setup:
+  - npm ci
+
+checks:
+  - name: lint
+    run: npm run lint
+  - name: types
+    run: npm run typecheck
+  - name: test
+    run: npm test
+
+# Optional: a throwaway stack the verifier starts to see the change working.
+# Needs a runner with Docker (control repo variable FLEET_RUNS_ON=self-hosted).
+# preview:
+#   up: docker compose -f compose.preview.yml up -d --build --wait
+#   smoke: curl -fsS http://localhost:3000/healthz
+#   url: http://localhost:3000
+#   down: docker compose -f compose.preview.yml down
+
+# Paths that always make a change high risk.
+sensitive_paths:
+  - migrations/**
+  - src/auth/**

@@ -1,0 +1,45 @@
+# Restarts parked runs: ones that found no free slot, or stopped at a model usage limit.
+# Parked runs are open issues labelled `fleet-paused` in this repo; close one to drop it.
+# Every 30 minutes is about 1,440 billed minutes a month on GitHub-hosted runners for a
+# private repo; set FLEET_RUNS_ON=self-hosted to run it on your own runner for free.
+name: fleet-resume
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: fleet-resume
+
+permissions:
+  contents: read
+
+jobs:
+  resume:
+    runs-on: ${{ vars.FLEET_RUNS_ON || 'ubuntu-latest' }}
+    steps:
+      - name: Fleet app token
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.FLEET_APP_ID }}
+          private-key: ${{ secrets.FLEET_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/checkout@v4
+      # Pin to the same release tag as the other workflows.
+      - uses: actions/checkout@v4
+        with:
+          repository: dmitrimahayana/agent-fleet
+          ref: main
+          path: .fleet-engine
+          token: ${{ steps.app.outputs.token }}
+      - name: Resume parked runs
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          FLEET_CONTROL_REPO: ${{ github.repository }}
+        run: |
+          yq -o=json fleet.yaml > "$RUNNER_TEMP/fleet.json"
+          node .fleet-engine/runner/src/cli.js resume --config "$RUNNER_TEMP/fleet.json"

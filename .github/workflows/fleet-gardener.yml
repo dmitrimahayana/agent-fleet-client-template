@@ -1,0 +1,34 @@
+# Weekly cleanup: one small PR per repo marked `gardener: true` in fleet.yaml.
+name: fleet-gardener
+# The engine counts runs per login by this name: keep the `fleet:<role>` prefix.
+run-name: fleet:gardener weekly
+on:
+  schedule:
+    - cron: '0 1 * * 1'   # Monday 01:00 UTC
+  workflow_dispatch:
+
+jobs:
+  repos:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: echo "list=$(yq -o=json -I=0 '[.repos[] | select(.gardener == true) | .name]' fleet.yaml)" >> "$GITHUB_OUTPUT"
+
+  garden:
+    needs: repos
+    if: needs.repos.outputs.list != '[]'
+    strategy:
+      max-parallel: 1
+      matrix:
+        repo: ${{ fromJSON(needs.repos.outputs.list) }}
+    uses: dmitrimahayana/agent-fleet/.github/workflows/run-role.yml@main
+    with:
+      role: gardener
+      repo: ${{ matrix.repo }}
+      context: '{"kind":"garden"}'
+      fleet_ref: main
+      runs_on: ${{ vars.FLEET_RUNS_ON || 'ubuntu-latest' }}
+    secrets: inherit

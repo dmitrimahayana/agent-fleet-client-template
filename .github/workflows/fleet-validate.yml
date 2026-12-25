@@ -1,0 +1,61 @@
+# Checks fleet.yaml and the required secrets. Runs on every change to fleet.yaml.
+name: fleet-validate
+on:
+  push:
+    paths: [fleet.yaml, .github/workflows/**]
+  pull_request:
+    paths: [fleet.yaml, .github/workflows/**]
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Secrets and variables
+        env:
+          FLEET_APP_ID: ${{ secrets.FLEET_APP_ID }}
+          FLEET_APP_PRIVATE_KEY: ${{ secrets.FLEET_APP_PRIVATE_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GLM_API_KEY: ${{ secrets.GLM_API_KEY }}
+          FLEET_RELAY_SECRET: ${{ secrets.FLEET_RELAY_SECRET }}
+          RELAY_URL: ${{ vars.RELAY_URL }}
+        run: |
+          missing=0
+          need() { if [ -z "${!1}" ]; then echo "::error::$1 is not set"; missing=1; else echo "ok  $1"; fi; }
+          need FLEET_APP_ID; need FLEET_APP_PRIVATE_KEY; need FLEET_RELAY_SECRET; need RELAY_URL
+          providers="$(yq '[.models[].provider] | unique | join(" ")' fleet.yaml)"
+          case " $providers " in *" claude "*) need CLAUDE_CODE_OAUTH_TOKEN ;; esac
+          case " $providers " in *" glm "*) need GLM_API_KEY ;; esac
+          exit $missing
+      - name: Fleet app can reach every repo
+        if: success()
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.FLEET_APP_ID }}
+          private-key: ${{ secrets.FLEET_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+      - uses: actions/checkout@v4
+        with:
+          repository: dmitrimahayana/agent-fleet
+          ref: main
+          path: .fleet-engine
+          token: ${{ steps.app.outputs.token }}
+      - name: fleet.yaml
+        run: |
+          yq -o=json fleet.yaml > "$RUNNER_TEMP/fleet.json"
+          node .fleet-engine/runner/src/cli.js config --config "$RUNNER_TEMP/fleet.json"
+      - name: Repo access
+        if: success()
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          fail=0
+          for r in $(yq '.repos[].name' fleet.yaml); do
+            if gh api "repos/$r" --jq .full_name >/dev/null 2>&1; then echo "ok  $r"; else echo "::error::fleet app cannot see $r (install the app on it)"; fail=1; fi
+          done
+          exit $fail
